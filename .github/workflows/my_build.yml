@@ -1,0 +1,58 @@
+name: My Build
+
+on:
+  push:
+    branches:
+      - my-bot
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: my-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore
+        run: dotnet restore OasisBot.sln
+
+      - name: Build
+        shell: pwsh
+        run: |
+          msbuild OasisBot.sln /p:Configuration=Release /p:Platform=x86
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msbuild /p:Configuration=Release /p:Platform=Win32 Library/RSBot.XigncodeHost/XigncodeHost.vcxproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Add own plugins
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force Build/Data/Python/Plugins | Out-Null
+          Copy-Item MyPlugins/*.py Build/Data/Python/Plugins/
+          if (-not (Test-Path Build/OasisBot.exe)) { throw "Build/OasisBot.exe is missing" }
+
+      - name: Upload bot
+        uses: actions/upload-artifact@v4
+        with:
+          name: OasisBot-my-bot
+          path: Build/
+          if-no-files-found: error
+          retention-days: 30
